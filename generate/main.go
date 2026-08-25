@@ -103,12 +103,10 @@ func parseStruct(filename, typeName string) ([]fieldInfo, error) {
 				if len(field.Names) == 0 {
 					continue // 嵌入字段，跳过
 				}
-				ident, ok := field.Type.(*ast.Ident)
-				if !ok {
-					return nil, fmt.Errorf("字段 %s 的类型不是基础类型（仅支持 uint8/16/32/64, int32/64, bool, []byte）", field.Names[0].Name)
+				goType, err := fieldGoType(field.Type)
+				if err != nil {
+					return nil, fmt.Errorf("字段 %s: %w", field.Names[0].Name, err)
 				}
-
-				goType := ident.Name
 				if !isSupportedType(goType) {
 					return nil, fmt.Errorf("字段 %s 的类型 %s 不受支持", field.Names[0].Name, goType)
 				}
@@ -127,9 +125,23 @@ func parseStruct(filename, typeName string) ([]fieldInfo, error) {
 	return nil, fmt.Errorf("在 %s 中未找到 struct %s", filename, typeName)
 }
 
+func fieldGoType(expr ast.Expr) (string, error) {
+	if ident, ok := expr.(*ast.Ident); ok {
+		return ident.Name, nil
+	}
+	if arr, ok := expr.(*ast.ArrayType); ok {
+		if arr.Len == nil {
+			if ident, ok := arr.Elt.(*ast.Ident); ok && ident.Name == "byte" {
+				return "[]byte", nil
+			}
+		}
+	}
+	return "", fmt.Errorf("类型不是基础类型（仅支持 uint8/16/32/64, int32/64, bool, []byte, string）")
+}
+
 func isSupportedType(goType string) bool {
 	switch goType {
-	case "uint8", "uint16", "uint32", "uint64", "int32", "int64", "bool":
+	case "uint8", "uint16", "uint32", "uint64", "int32", "int64", "bool", "[]byte", "string":
 		return true
 	default:
 		return false
@@ -212,6 +224,10 @@ func fieldDefCall(goType string) string {
 		return "bincodec.FInt64()"
 	case "bool":
 		return "bincodec.FBool()"
+	case "[]byte":
+		return "bincodec.FBytes()"
+	case "string":
+		return "bincodec.FString()"
 	default:
 		return "bincodec.FUint8() /* unsupported */"
 	}
@@ -233,6 +249,10 @@ func valueConstructor(goType, accessor string) string {
 		return fmt.Sprintf("bincodec.Int64Val(%s)", accessor)
 	case "bool":
 		return fmt.Sprintf("bincodec.BoolVal(%s)", accessor)
+	case "[]byte":
+		return fmt.Sprintf("bincodec.BytesVal(%s)", accessor)
+	case "string":
+		return fmt.Sprintf("bincodec.StringVal(%s)", accessor)
 	default:
 		return "bincodec.Value{}"
 	}
@@ -254,6 +274,10 @@ func valueExtractor(goType string) string {
 		return "v.AsInt64()"
 	case "bool":
 		return "v.AsBool()"
+	case "[]byte":
+		return "v.AsBytes()"
+	case "string":
+		return "v.AsString()"
 	default:
 		return "v.AsUint8()"
 	}

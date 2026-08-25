@@ -22,6 +22,7 @@ func TestEncoderDecoderRoundTrip(t *testing.T) {
 	enc.PutBool(true)
 	enc.PutBool(false)
 	enc.PutBytes([]byte("hello"))
+	enc.PutString("world")
 
 	dec := NewDecoder(enc.Bytes())
 
@@ -60,6 +61,10 @@ func TestEncoderDecoderRoundTrip(t *testing.T) {
 	bs, err := dec.Bytes()
 	if err != nil || !bytes.Equal(bs, []byte("hello")) {
 		t.Fatalf("Bytes: got %q, err %v", bs, err)
+	}
+	str, err := dec.String()
+	if err != nil || str != "world" {
+		t.Fatalf("String: got %q, err %v", str, err)
 	}
 	if dec.Remaining() != 0 {
 		t.Fatalf("expected 0 remaining, got %d", dec.Remaining())
@@ -194,6 +199,50 @@ func TestBinaryObjectRoundTrip(t *testing.T) {
 	}
 	if !bytes.Equal(restored.Payload, original.Payload) {
 		t.Errorf("Payload: got %q, want %q", restored.Payload, original.Payload)
+	}
+}
+
+type testStringState struct {
+	Label string
+}
+
+var testStringStateSchema = []FieldDef{
+	FString(),
+}
+
+func (s *testStringState) Schema() []FieldDef { return testStringStateSchema }
+
+func (s *testStringState) Get(i int) Value {
+	switch i {
+	case 0:
+		return StringVal(s.Label)
+	default:
+		return Value{}
+	}
+}
+
+func (s *testStringState) Set(i int, v Value) {
+	switch i {
+	case 0:
+		s.Label = v.AsString()
+	}
+}
+
+func TestBinaryObjectStringRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	original := &testStringState{Label: "cursor-key"}
+	data, err := Encode(original)
+	if err != nil {
+		t.Fatalf("Encode: %v", err)
+	}
+
+	restored := &testStringState{}
+	if err := Decode(data, restored); err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	if restored.Label != original.Label {
+		t.Errorf("Label: got %q, want %q", restored.Label, original.Label)
 	}
 }
 

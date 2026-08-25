@@ -98,6 +98,13 @@ func (e *Encoder) PutBytes(v []byte) {
 	e.buf = append(e.buf, v...)
 }
 
+// PutString writes a variable-length UTF-8 string (4-byte big-endian length prefix + data).
+// An empty string is encoded as length 0.
+func (e *Encoder) PutString(v string) {
+	e.PutUint32(uint32(len(v)))
+	e.buf = append(e.buf, v...)
+}
+
 // Bytes returns the encoded byte slice.
 func (e *Encoder) Bytes() []byte {
 	return e.buf
@@ -209,6 +216,15 @@ func (d *Decoder) Bytes() ([]byte, error) {
 	v := d.data[d.pos : d.pos+int(length)]
 	d.pos += int(length)
 	return v, nil
+}
+
+// String reads a variable-length UTF-8 string (4-byte big-endian length prefix + data).
+func (d *Decoder) String() (string, error) {
+	b, err := d.Bytes()
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
 }
 
 // Remaining returns the number of unread bytes.

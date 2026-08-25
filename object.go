@@ -18,9 +18,10 @@ const (
 	TypeInt64                   // 8 bytes big-endian (signed)
 	TypeBool                    // 1 byte (0x00/0x01)
 	TypeBytes                   // 4-byte big-endian length prefix + data
+	TypeString                  // 4-byte big-endian length prefix + UTF-8 data
 )
 
-// fixedSize returns the byte width of fixed-size types. Returns 0 for TypeBytes (variable).
+// fixedSize returns the byte width of fixed-size types. Returns 0 for variable-length types.
 func (t ValueType) fixedSize() int {
 	switch t {
 	case TypeUint8, TypeBool:
@@ -54,6 +55,8 @@ type Value struct {
 	Num uint64
 	// Data is used only for TypeBytes (variable-length byte slice).
 	Data []byte
+	// Str is used only for TypeString (variable-length UTF-8 string).
+	Str string
 }
 
 // Value constructors.
@@ -70,7 +73,8 @@ func BoolVal(v bool) Value {
 	}
 	return Value{Type: TypeBool, Num: 0}
 }
-func BytesVal(v []byte) Value { return Value{Type: TypeBytes, Data: v} }
+func BytesVal(v []byte) Value  { return Value{Type: TypeBytes, Data: v} }
+func StringVal(v string) Value { return Value{Type: TypeString, Str: v} }
 
 // Value extractors.
 
@@ -81,7 +85,8 @@ func (v Value) AsUint64() uint64 { return v.Num }
 func (v Value) AsInt32() int32   { return int32(uint32(v.Num)) }
 func (v Value) AsInt64() int64   { return int64(v.Num) }
 func (v Value) AsBool() bool     { return v.Num != 0 }
-func (v Value) AsBytes() []byte  { return v.Data }
+func (v Value) AsBytes() []byte   { return v.Data }
+func (v Value) AsString() string  { return v.Str }
 
 // ---------------------------------------------------------------------------
 // FieldDef
@@ -102,7 +107,8 @@ func FUint64() FieldDef { return FieldDef{Type: TypeUint64} }
 func FInt32() FieldDef  { return FieldDef{Type: TypeInt32} }
 func FInt64() FieldDef  { return FieldDef{Type: TypeInt64} }
 func FBool() FieldDef   { return FieldDef{Type: TypeBool} }
-func FBytes() FieldDef  { return FieldDef{Type: TypeBytes} }
+func FBytes() FieldDef   { return FieldDef{Type: TypeBytes} }
+func FString() FieldDef  { return FieldDef{Type: TypeString} }
 
 // ---------------------------------------------------------------------------
 // BinaryObject interface
@@ -164,6 +170,8 @@ func Encode(obj BinaryObject) ([]byte, error) {
 	for i, f := range fields {
 		if f.Type == TypeBytes {
 			capacity += 4 + len(obj.Get(i).Data)
+		} else if f.Type == TypeString {
+			capacity += 4 + len(obj.Get(i).Str)
 		} else {
 			capacity += f.Type.fixedSize()
 		}
@@ -189,6 +197,8 @@ func Encode(obj BinaryObject) ([]byte, error) {
 			enc.PutBool(v.AsBool())
 		case TypeBytes:
 			enc.PutBytes(v.AsBytes())
+		case TypeString:
+			enc.PutString(v.AsString())
 		default:
 			return nil, fmt.Errorf("bincodec: unsupported field type %d at index %d", f.Type, i)
 		}
@@ -254,6 +264,12 @@ func Decode(data []byte, obj BinaryObject) error {
 				return err
 			}
 			obj.Set(i, BytesVal(v))
+		case TypeString:
+			v, err := dec.String()
+			if err != nil {
+				return err
+			}
+			obj.Set(i, StringVal(v))
 		default:
 			return fmt.Errorf("bincodec: unsupported field type %d at index %d", f.Type, i)
 		}
